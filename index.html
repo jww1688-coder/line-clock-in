@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>員工定位打卡</title>
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif; }
+    body { margin: 0; padding: 24px 16px; background: #f4f6f8; color: #222; text-align: center; }
+    .card { max-width: 420px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 24px 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    .user { color: #555; font-size: 15px; margin-bottom: 20px; }
+    .btn { width: 100%; padding: 16px; font-size: 18px; font-weight: 600; border: none; border-radius: 12px; color: #fff; cursor: pointer; margin-bottom: 12px; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-in { background: #06c755; }
+    .btn-out { background: #2563eb; }
+    .btn-close { background: #64748b; display: none; margin-top: 8px; }
+    .status { margin-top: 16px; padding: 14px; border-radius: 10px; font-size: 15px; line-height: 1.6; white-space: pre-line; display: none; text-align: left; }
+    .status.info { display: block; background: #eff6ff; color: #1d4ed8; }
+    .status.ok { display: block; background: #ecfdf5; color: #047857; }
+    .status.err { display: block; background: #fef2f2; color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>員工 GPS 定位打卡</h1>
+    <div id="userInfo" class="user">正在載入 LINE 帳號...</div>
+
+    <button id="btnIn" class="btn btn-in" disabled onclick="clockIn('上班')">上班打卡</button>
+    <button id="btnOut" class="btn btn-out" disabled onclick="clockIn('下班')">下班打卡</button>
+    <button id="btnClose" class="btn btn-close" onclick="liff.closeWindow()">關閉視窗</button>
+
+    <div id="status" class="status"></div>
+  </div>
+
+  <script>
+    // ====== 請修改這兩行 ======
+    const LIFF_ID = '2013443747-dDJr39DP';
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbxf62LmBKlQvON33TdPRQTaVuMmK2_z7lgUT2JuGdEqzxbXtYROaVY9SRpxYpgJ2nHUEQ/exec';
+    // =========================
+
+    let currentProfile = null;
+
+    async function init() {
+      try {
+        await liff.init({ liffId: LIFF_ID });
+        if (!liff.isLoggedIn()) {
+          liff.login();
+          return;
+        }
+        currentProfile = await liff.getProfile();
+        document.getElementById('userInfo').textContent = `您好，${currentProfile.displayName}`;
+        document.getElementById('btnIn').disabled = false;
+        document.getElementById('btnOut').disabled = false;
+      } catch (err) {
+        showStatus('err', 'LIFF 初始化失敗：' + err.message);
+      }
+    }
+
+    function setButtonsDisabled(disabled) {
+      document.getElementById('btnIn').disabled = disabled;
+      document.getElementById('btnOut').disabled = disabled;
+    }
+
+    function showStatus(type, msg) {
+      const el = document.getElementById('status');
+      el.className = 'status ' + type;
+      el.textContent = msg;
+    }
+
+    function clockIn(action) {
+      if (!navigator.geolocation) {
+        showStatus('err', '您的手機瀏覽器不支援 GPS 定位。');
+        return;
+      }
+
+      setButtonsDisabled(true);
+      showStatus('info', '正在取得您的即時 GPS 定位，請稍候...');
+
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          showStatus('info', '定位成功，正在驗證距離並寫入紀錄...');
+
+          try {
+            const res = await fetch(GAS_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({
+                source: 'liff',
+                userId: currentProfile.userId,
+                displayName: currentProfile.displayName,
+                action: action,
+                lat: lat,
+                lng: lng
+              })
+            });
+
+            const result = await res.json();
+            if (result.ok) {
+              showStatus('ok', result.message);
+              if (liff.isInClient()) {
+                try {
+                  await liff.sendMessages([{ type: 'text', text: result.message }]);
+                } catch (e) {}
+                document.getElementById('btnClose').style.display = 'block';
+              }
+            } else {
+              showStatus('err', result.message || '打卡失敗，請確認是否在公司範圍內。');
+              setButtonsDisabled(false);
+            }
+          } catch (err) {
+            showStatus('err', '連線失敗，請稍後再試：' + err.message);
+            setButtonsDisabled(false);
+          }
+        },
+        (err) => {
+          let msg = '無法取得定位。';
+          if (err.code === 1) msg = '您拒絕了定位權限，請在手機設定中允許 LINE 使用定位後再試。';
+          else if (err.code === 2) msg = '目前無法取得 GPS 訊號，請移至靠近窗邊或開啟定位服務後重試。';
+          else if (err.code === 3) msg = '定位逾時，請再按一次重試。';
+          showStatus('err', msg);
+          setButtonsDisabled(false);
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    }
+
+    init();
+  </script>
+</body>
+</html>
