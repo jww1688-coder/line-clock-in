@@ -3,20 +3,30 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>員工定位打卡</title>
+  <title>員工出勤系統</title>
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", sans-serif; }
-    body { margin: 0; padding: 24px 16px; background: #f4f6f8; color: #222; text-align: center; }
-    .card { max-width: 420px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 24px 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
-    h1 { margin: 0 0 8px; font-size: 22px; }
-    .user { color: #555; font-size: 15px; margin-bottom: 20px; }
-    .btn { width: 100%; padding: 16px; font-size: 18px; font-weight: 600; border: none; border-radius: 12px; color: #fff; cursor: pointer; margin-bottom: 12px; }
+    body { margin: 0; padding: 18px 14px; background: #f4f6f8; color: #222; }
+    .card { max-width: 440px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 20px 18px; box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+    h1 { margin: 0 0 6px; font-size: 20px; text-align: center; }
+    .user { color: #555; font-size: 14px; margin-bottom: 16px; text-align: center; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 18px; background: #f1f5f9; padding: 4px; border-radius: 10px; }
+    .tab { flex: 1; padding: 9px 4px; border: none; border-radius: 8px; background: transparent; font-size: 14px; font-weight: 600; color: #475569; cursor: pointer; }
+    .tab.active { background: #fff; color: #0f172a; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .field { margin-bottom: 12px; text-align: left; }
+    label { display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 5px; }
+    input, select { width: 100%; padding: 11px 12px; font-size: 15px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; }
+    .btn { width: 100%; padding: 14px; font-size: 17px; font-weight: 600; border: none; border-radius: 12px; color: #fff; cursor: pointer; margin-top: 6px; }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .btn-in { background: #06c755; }
+    .btn-in { background: #06c755; margin-bottom: 10px; }
     .btn-out { background: #2563eb; }
-    .btn-close { background: #64748b; display: none; margin-top: 8px; }
-    .status { margin-top: 16px; padding: 14px; border-radius: 10px; font-size: 15px; line-height: 1.6; white-space: pre-line; display: none; text-align: left; }
+    .btn-submit { background: #0f766e; }
+    .btn-ot { background: #d97706; }
+    .btn-close { background: #64748b; display: none; margin-top: 10px; }
+    .status { margin-top: 14px; padding: 13px; border-radius: 10px; font-size: 14px; line-height: 1.6; white-space: pre-line; display: none; }
     .status.info { display: block; background: #eff6ff; color: #1d4ed8; }
     .status.ok { display: block; background: #ecfdf5; color: #047857; }
     .status.err { display: block; background: #fef2f2; color: #b91c1c; }
@@ -24,43 +34,108 @@
 </head>
 <body>
   <div class="card">
-    <h1>員工 GPS 定位打卡</h1>
+    <h1 id="pageTitle">員工 GPS 定位打卡</h1>
     <div id="userInfo" class="user">正在載入 LINE 帳號...</div>
 
-    <button id="btnIn" class="btn btn-in" disabled onclick="clockIn('上班')">上班打卡</button>
-    <button id="btnOut" class="btn btn-out" disabled onclick="clockIn('下班')">下班打卡</button>
-    <button id="btnClose" class="btn btn-close" onclick="liff.closeWindow()">關閉視窗</button>
+    <div class="tabs">
+      <button id="tab-clock" class="tab active" onclick="switchTab('clock')">GPS 打卡</button>
+      <button id="tab-leave" class="tab" onclick="switchTab('leave')">我要請假</button>
+      <button id="tab-overtime" class="tab" onclick="switchTab('overtime')">我要加班</button>
+    </div>
 
+    <!-- 分頁 1：GPS 打卡 -->
+    <div id="panel-clock" class="panel active">
+      <button id="btnIn" class="btn btn-in" disabled onclick="clockIn('上班')">上班打卡</button>
+      <button id="btnOut" class="btn btn-out" disabled onclick="clockIn('下班')">下班打卡</button>
+    </div>
+
+    <!-- 分頁 2：我要請假 -->
+    <div id="panel-leave" class="panel">
+      <div class="field">
+        <label>請假日期</label>
+        <input id="leaveDate" type="date" />
+      </div>
+      <div class="field">
+        <label>假別</label>
+        <select id="leaveType">
+          <option value="特休(不扣薪)">特休（不扣薪）</option>
+          <option value="事假">事假（扣全薪）</option>
+          <option value="病假">普通病假（扣半薪）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>請假時數（小時，滿一天填 8）</label>
+        <input id="leaveHours" type="number" step="0.5" min="0.5" max="8" value="8" />
+      </div>
+      <div class="field">
+        <label>請假事由</label>
+        <input id="leaveReason" type="text" placeholder="例：家裡有事、就醫回診" />
+      </div>
+      <button id="btnLeave" class="btn btn-submit" disabled onclick="submitRequest('請假')">送出請假申請</button>
+    </div>
+
+    <!-- 分頁 3：我要加班 -->
+    <div id="panel-overtime" class="panel">
+      <div class="field">
+        <label>加班日期</label>
+        <input id="otDate" type="date" />
+      </div>
+      <div class="field">
+        <label>加班類型</label>
+        <select id="otType">
+          <option value="平日加班">平日加班</option>
+          <option value="休息日加班">休息日加班（週六等）</option>
+          <option value="國定假日出勤">國定假日出勤</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>加班時數（小時）</label>
+        <input id="otHours" type="number" step="0.5" min="0.5" max="12" value="2" />
+      </div>
+      <div class="field">
+        <label>加班工作內容</label>
+        <input id="otReason" type="text" placeholder="例：趕急件出貨、盤點" />
+      </div>
+      <button id="btnOt" class="btn btn-ot" disabled onclick="submitRequest('加班')">送出加班申請</button>
+    </div>
+
+    <button id="btnClose" class="btn btn-close" onclick="liff.closeWindow()">關閉視窗</button>
     <div id="status" class="status"></div>
   </div>
 
   <script>
-    // ====== 請修改這兩行 ======
+    // ====== 請填回你原本的這兩行 ======
     const LIFF_ID = '2013443747-dDJr39DP';
     const GAS_URL = 'https://script.google.com/macros/s/AKfycbxf62LmBKlQvON33TdPRQTaVuMmK2_z7lgUT2JuGdEqzxbXtYROaVY9SRpxYpgJ2nHUEQ/exec';
-    // =========================
+    // =================================
 
     let currentProfile = null;
+    const titles = { clock: '員工 GPS 定位打卡', leave: '員工請假申請', overtime: '員工加班申請' };
 
-    async function init() {
-      try {
-        await liff.init({ liffId: LIFF_ID });
-        if (!liff.isLoggedIn()) {
-          liff.login();
-          return;
-        }
-        currentProfile = await liff.getProfile();
-        document.getElementById('userInfo').textContent = `您好，${currentProfile.displayName}`;
-        document.getElementById('btnIn').disabled = false;
-        document.getElementById('btnOut').disabled = false;
-      } catch (err) {
-        showStatus('err', 'LIFF 初始化失敗：' + err.message);
-      }
+    function setTodayDefault() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      const today = `${y}-${m}-${d}`;
+      document.getElementById('leaveDate').value = today;
+      document.getElementById('otDate').value = today;
     }
 
-    function setButtonsDisabled(disabled) {
-      document.getElementById('btnIn').disabled = disabled;
-      document.getElementById('btnOut').disabled = disabled;
+    function switchTab(mode) {
+      ['clock', 'leave', 'overtime'].forEach(k => {
+        document.getElementById('tab-' + k).classList.toggle('active', k === mode);
+        document.getElementById('panel-' + k).classList.toggle('active', k === mode);
+      });
+      document.getElementById('pageTitle').textContent = titles[mode] || titles.clock;
+      document.getElementById('status').className = 'status';
+      document.getElementById('btnClose').style.display = 'none';
+    }
+
+    function setAllButtonsDisabled(disabled) {
+      ['btnIn', 'btnOut', 'btnLeave', 'btnOt'].forEach(id => {
+        document.getElementById(id).disabled = disabled;
+      });
     }
 
     function showStatus(type, msg) {
@@ -69,21 +144,37 @@
       el.textContent = msg;
     }
 
+    async function init() {
+      setTodayDefault();
+      const params = new URLSearchParams(window.location.search);
+      const mode = params.get('mode');
+      if (mode === 'leave' || mode === 'overtime') switchTab(mode);
+
+      try {
+        await liff.init({ liffId: LIFF_ID });
+        if (!liff.isLoggedIn()) {
+          liff.login();
+          return;
+        }
+        currentProfile = await liff.getProfile();
+        document.getElementById('userInfo').textContent = `您好，${currentProfile.displayName}`;
+        setAllButtonsDisabled(false);
+      } catch (err) {
+        showStatus('err', 'LIFF 初始化失敗：' + err.message);
+      }
+    }
+
     function clockIn(action) {
       if (!navigator.geolocation) {
         showStatus('err', '您的手機瀏覽器不支援 GPS 定位。');
         return;
       }
-
-      setButtonsDisabled(true);
+      setAllButtonsDisabled(true);
       showStatus('info', '正在取得您的即時 GPS 定位，請稍候...');
 
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
           showStatus('info', '定位成功，正在驗證距離並寫入紀錄...');
-
           try {
             const res = await fetch(GAS_URL, {
               method: 'POST',
@@ -93,39 +184,82 @@
                 userId: currentProfile.userId,
                 displayName: currentProfile.displayName,
                 action: action,
-                lat: lat,
-                lng: lng
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude
               })
             });
-
             const result = await res.json();
             if (result.ok) {
               showStatus('ok', result.message);
               if (liff.isInClient()) {
-                try {
-                  await liff.sendMessages([{ type: 'text', text: result.message }]);
-                } catch (e) {}
+                try { await liff.sendMessages([{ type: 'text', text: result.message }]); } catch (e) {}
                 document.getElementById('btnClose').style.display = 'block';
               }
             } else {
               showStatus('err', result.message || '打卡失敗，請確認是否在公司範圍內。');
-              setButtonsDisabled(false);
+              setAllButtonsDisabled(false);
             }
           } catch (err) {
             showStatus('err', '連線失敗，請稍後再試：' + err.message);
-            setButtonsDisabled(false);
+            setAllButtonsDisabled(false);
           }
         },
         (err) => {
           let msg = '無法取得定位。';
           if (err.code === 1) msg = '您拒絕了定位權限，請在手機設定中允許 LINE 使用定位後再試。';
-          else if (err.code === 2) msg = '目前無法取得 GPS 訊號，請移至靠近窗邊或開啟定位服務後重試。';
+          else if (err.code === 2) msg = '目前無法取得 GPS 訊號，請移至靠近窗邊後重試。';
           else if (err.code === 3) msg = '定位逾時，請再按一次重試。';
           showStatus('err', msg);
-          setButtonsDisabled(false);
+          setAllButtonsDisabled(false);
         },
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
       );
+    }
+
+    async function submitRequest(category) {
+      const isLeave = category === '請假';
+      const date = document.getElementById(isLeave ? 'leaveDate' : 'otDate').value;
+      const type = document.getElementById(isLeave ? 'leaveType' : 'otType').value;
+      const hours = Number(document.getElementById(isLeave ? 'leaveHours' : 'otHours').value);
+      const reason = document.getElementById(isLeave ? 'leaveReason' : 'otReason').value.trim();
+
+      if (!date || !hours || hours <= 0) {
+        showStatus('err', '請確認日期與時數都有正確填寫。');
+        return;
+      }
+
+      setAllButtonsDisabled(true);
+      showStatus('info', `正在送出${category}申請，請稍候...`);
+
+      try {
+        const res = await fetch(GAS_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            source: 'liff_request',
+            category: category,
+            userId: currentProfile.userId,
+            displayName: currentProfile.displayName,
+            date: date,
+            type: type,
+            hours: hours,
+            reason: reason
+          })
+        });
+        const result = await res.json();
+        if (result.ok) {
+          showStatus('ok', result.message);
+          if (liff.isInClient()) {
+            document.getElementById('btnClose').style.display = 'block';
+          }
+        } else {
+          showStatus('err', result.message || '送出失敗，請稍後再試。');
+          setAllButtonsDisabled(false);
+        }
+      } catch (err) {
+        showStatus('err', '連線失敗：' + err.message);
+        setAllButtonsDisabled(false);
+      }
     }
 
     init();
